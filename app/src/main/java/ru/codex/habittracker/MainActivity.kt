@@ -1,6 +1,15 @@
 package ru.codex.habittracker
 
 import android.os.Bundle
+import android.Manifest
+import android.app.TimePickerDialog
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
 import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -89,6 +99,7 @@ import ru.codex.habittracker.data.ThemePreferences
 import ru.codex.habittracker.data.TrackerDatabase
 import ru.codex.habittracker.data.TrackerEntry
 import ru.codex.habittracker.data.TrackerRepository
+import ru.codex.habittracker.reminders.ReminderScheduler
 
 private val Forest = Color(0xFF49634C)
 private val Sage = Color(0xFFE5EBDD)
@@ -120,7 +131,13 @@ private val entryColorOptions = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { HabitTrackerApp(window) }
+        val openEntryId = intent.getLongExtra("open_entry_id", -1L).takeIf { it >= 0 }
+        setContent { HabitTrackerApp(window, openEntryId) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch { ReminderScheduler.rescheduleFromDatabase(applicationContext) }
     }
 }
 
@@ -129,16 +146,20 @@ private enum class EntryDatePickerTarget { DUE_DATE, START_DATE }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HabitTrackerApp(window: Window) {
+private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
     val context = LocalContext.current.applicationContext
     val repository = remember { TrackerRepository(TrackerDatabase.get(context)) }
     val themePreferences = remember { ThemePreferences(context) }
     val entries by repository.observeEntries().collectAsState(initial = emptyList())
     val themeMode by themePreferences.mode.collectAsState(initial = ThemeMode.SYSTEM)
     val coroutineScope = rememberCoroutineScope()
-    var page by remember { mutableStateOf(AppPage.TODAY) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        coroutineScope.launch { ReminderScheduler.scheduleAll(context, entries) }
+    }
+    LaunchedEffect(entries) { ReminderScheduler.scheduleAll(context, entries) }
+    var page by remember { mutableStateOf(if (openEntryId == null) AppPage.TODAY else AppPage.ENTRY_CALENDAR) }
     var editingEntry by remember { mutableStateOf<TrackerEntry?>(null) }
-    var selectedEntryId by remember { mutableStateOf<Long?>(null) }
+    var selectedEntryId by remember { mutableStateOf(openEntryId) }
     var historyMonth by remember { mutableStateOf(YearMonth.now()) }
     var historyDate by remember { mutableStateOf(LocalDate.now()) }
     var showEntryForm by remember { mutableStateOf(false) }
@@ -316,12 +337,15 @@ private fun HabitTrackerApp(window: Window) {
             EntryFormDialog(
                 initial = editingEntry,
                 onDismiss = { showEntryForm = false },
-                onSave = { title, kind, days, dueDate, startDate, colorArgb, iconKey ->
+                onSave = { title, kind, days, dueDate, startDate, colorArgb, iconKey, reminderMinuteOfDay ->
                     coroutineScope.launch {
                         val previous = editingEntry
-                        if (previous == null) repository.create(title, kind, days, dueDate, startDate, colorArgb, iconKey)
-                        else repository.update(previous, title, kind, days, dueDate, colorArgb, iconKey)
+                        if (previous == null) repository.create(title, kind, days, dueDate, startDate, colorArgb, iconKey, reminderMinuteOfDay)
+                        else repository.update(previous, title, kind, days, dueDate, colorArgb, iconKey, reminderMinuteOfDay)
                         showEntryForm = false
+                        if (reminderMinuteOfDay != null && Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 },
             )
@@ -825,8 +849,9 @@ private fun entrySurfaceColor(entry: TrackerEntry): Color = androidx.compose.ui.
 private fun EntryFormDialog(
     initial: TrackerEntry?,
     onDismiss: () -> Unit,
-    onSave: (String, EntryKind, Set<DayOfWeek>, LocalDate?, LocalDate, Int?, String?) -> Unit,
+    onSave: (String, EntryKind, Set<DayOfWeek>, LocalDate?, LocalDate, Int?, String?, Int?) -> Unit,
 ) {
+    val context = LocalContext.current
     var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
     var kind by remember(initial?.id) { mutableStateOf(initial?.kind ?: EntryKind.HABIT) }
     var days by remember(initial?.id) { mutableStateOf(initial?.daysForEditing() ?: DayOfWeek.values().toSet()) }
@@ -834,6 +859,7 @@ private fun EntryFormDialog(
     var startDate by remember(initial?.id) { mutableStateOf(initial?.createdOn ?: LocalDate.now()) }
     var colorArgb by remember(initial?.id) { mutableStateOf(initial?.colorArgb) }
     var selectedIconKey by remember(initial?.id) { mutableStateOf(initial?.iconKey ?: defaultIconKey(initial?.kind ?: EntryKind.HABIT)) }
+    var reminderMinuteOfDay by remember(initial?.id) { mutableStateOf(initial?.reminderMinuteOfDay) }
     var colorMenuOpen by remember(initial?.id) { mutableStateOf(false) }
     var iconMenuOpen by remember(initial?.id) { mutableStateOf(false) }
     var datePickerTarget by remember { mutableStateOf<EntryDatePickerTarget?>(null) }
@@ -844,7 +870,7 @@ private fun EntryFormDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Новая запись" else "Изменить запись") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -919,11 +945,30 @@ private fun EntryFormDialog(
                         TextButton(onClick = { dueDate = null }, modifier = Modifier.align(Alignment.End)) { Text("Убрать срок") }
                     }
                 }
+                OutlinedButton(
+                    onClick = {
+                        val hour = (reminderMinuteOfDay ?: 9 * 60) / 60
+                        val minute = (reminderMinuteOfDay ?: 9 * 60) % 60
+                        TimePickerDialog(context, { _, chosenHour, chosenMinute ->
+                            reminderMinuteOfDay = chosenHour * 60 + chosenMinute
+                        }, hour, minute, true).show()
+                    },
+                    enabled = kind == EntryKind.HABIT || dueDate != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(reminderMinuteOfDay?.let { "Напомнить в %02d:%02d".format(it / 60, it % 60) } ?: "Добавить напоминание")
+                }
+                if (reminderMinuteOfDay != null) {
+                    TextButton(onClick = { reminderMinuteOfDay = null }, modifier = Modifier.align(Alignment.End)) { Text("Убрать напоминание") }
+                }
+                if (kind == EntryKind.TASK && dueDate == null) {
+                    Text("Для напоминания о деле сначала выбери срок.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(title.trim(), kind, days, dueDate, startDate, colorArgb, selectedIconKey) },
+                onClick = { onSave(title.trim(), kind, days, dueDate, startDate, colorArgb, selectedIconKey, reminderMinuteOfDay.takeIf { kind == EntryKind.HABIT || dueDate != null }) },
                 enabled = canSave,
             ) { Text("Сохранить") }
         },

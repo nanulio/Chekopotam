@@ -1,18 +1,25 @@
-# Habit Tracker for Android
+# Чекопотам — привычки и дела для Android
 
-Personal habit and one-time task tracker for the user and their acquaintances. The first version is local-only; accounts and sync are out of scope for now.
+Личное приложение для привычек и разовых дел. Работает на устройстве без аккаунта и синхронизации.
 
-## Project status
+## Что уже работает
 
-Product scope is being shaped. `MVP.md` records the first version. The Compose app persists entries, schedule versions, completion history, archive status, palette colors, and pictograms for habits and tasks in Room; the selected theme is stored with Preferences DataStore. It has month calendars, per-entry calendars, range marking, future tasks, and light/dark themes. Real notifications are not implemented yet. Room migrations from schema version 1 through 3 were exercised on the Android 37 emulator with existing records still present.
+- Привычки с расписанием по дням недели и разовые дела со сроком.
+- Календарь каждой записи и общий календарь: можно исправлять отметки прошлых дней и отмечать период целиком.
+- Серии выполнений, статистика, будущие дела и архив.
+- Цвета, картинки для записей, светлая и тёмная темы.
+- Необязательные локальные напоминания. Для привычки выбирается время в запланированные дни, для дела — время в день срока. Android может задержать обычное уведомление при экономии энергии.
 
-## Proposed Android stack
+Все данные хранятся локально в Room. Настройка темы — в DataStore. Перед удалением приложения учти, что без синхронизации записи могут пропасть.
 
-- Kotlin and Jetpack Compose for the Android app and screens.
-- Room 2.8 for structured local data.
-- Preferences DataStore for the selected theme mode.
-- Android local notifications, with permission requested only when the user enables reminders.
+## Установка тестовой версии
 
-## Opening the project
+Скачай [последнюю тестовую сборку на GitHub](https://github.com/nanulio/habit-tracker-android/releases). Начиная с версии 0.2.0 APK подписан постоянным релизным ключом. Если на телефоне уже стоит версия 0.1.0, подписанная отладочным ключом, Android не позволит поставить новую поверх неё. Удаление старой версии сотрёт локальные записи; сначала сохрани нужную информацию вручную.
 
-The build files target Android Gradle Plugin 9.5, Gradle 9.6, Android SDK 37, and JDK 17+. The Gradle Wrapper is included. In Android Studio, open this project folder and run the `app` configuration on an emulator or connected Android device. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`.
+На телефоне открой страницу релиза, скачай APK в разделе **Assets** и открой файл. Android может попросить разрешить установку из браузера или файлового менеджера, а Play Protect — проверить файл. Приложение не может отключить эти системные проверки. Не нужно отключать Play Protect целиком.
+
+## Запуск проекта
+
+Открой папку проекта в Android Studio и запусти конфигурацию `app` на эмуляторе или Android-устройстве. Нужны JDK 17+, Android SDK 37, Gradle Wrapper уже включён. Для локальной отладки используй `./gradlew assembleDebug`; APK появится в `app/build/outputs/apk/debug/`.
+
+План первой версии — в [MVP.md](MVP.md). Текущий APK создан для проверки, а не как финальный релиз.

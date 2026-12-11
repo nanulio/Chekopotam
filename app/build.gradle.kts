@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+}
+
+val releaseSigningProperties = Properties().apply {
+    System.getenv("CHEKOPOTAM_SIGNING_PROPERTIES")?.let { path ->
+        file(path).inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -12,8 +20,25 @@ android {
         applicationId = "ru.codex.habittracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    signingConfigs {
+        if (releaseSigningProperties.isNotEmpty()) {
+            create("privateRelease") {
+                storeFile = file(releaseSigningProperties.getProperty("storeFile"))
+                storePassword = releaseSigningProperties.getProperty("storePassword")
+                keyAlias = releaseSigningProperties.getProperty("keyAlias")
+                keyPassword = releaseSigningProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfigs.findByName("privateRelease")?.let { signingConfig = it }
+        }
     }
 
     buildFeatures {

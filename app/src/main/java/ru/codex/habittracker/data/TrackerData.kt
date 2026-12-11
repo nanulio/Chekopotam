@@ -33,6 +33,7 @@ data class EntryEntity(
     val colorArgb: Int? = null,
     val tags: String? = null,
     val iconKey: String? = null,
+    val reminderMinuteOfDay: Int? = null,
 )
 
 @Entity(
@@ -108,6 +109,9 @@ interface TrackerDao {
     @Query("SELECT * FROM habit_schedules WHERE entryId = :entryId ORDER BY effectiveFrom")
     suspend fun getSchedules(entryId: Long): List<HabitScheduleEntity>
 
+    @Query("SELECT * FROM entries WHERE id = :entryId")
+    suspend fun getEntry(entryId: Long): EntryEntity?
+
     @Transaction
     suspend fun create(entry: EntryEntity, schedule: HabitScheduleEntity?): Long {
         val id = insertEntry(entry)
@@ -124,7 +128,7 @@ interface TrackerDao {
 
 @Database(
     entities = [EntryEntity::class, HabitScheduleEntity::class, HabitCompletionEntity::class, EntryStatusEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class TrackerDatabase : RoomDatabase() {
@@ -144,13 +148,18 @@ abstract class TrackerDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE entries ADD COLUMN iconKey TEXT")
             }
         }
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE entries ADD COLUMN reminderMinuteOfDay INTEGER")
+            }
+        }
 
         fun get(context: Context): TrackerDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 TrackerDatabase::class.java,
                 "habit-tracker.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
     }
 }
@@ -171,6 +180,7 @@ data class TrackerEntry(
     val colorArgb: Int?,
     val tags: Set<String>,
     val iconKey: String?,
+    val reminderMinuteOfDay: Int?,
     val completedDates: Set<LocalDate>,
     val schedules: List<ScheduleVersion>,
     val statuses: List<StatusVersion>,
@@ -211,6 +221,7 @@ class TrackerRepository(private val database: TrackerDatabase) {
                 colorArgb = entity.colorArgb,
                 tags = entity.tags.orEmpty().split('|').filter(String::isNotBlank).toSet(),
                 iconKey = entity.iconKey,
+                reminderMinuteOfDay = entity.reminderMinuteOfDay,
                 completedDates = completionsByEntry[entity.id].orEmpty().map { LocalDate.ofEpochDay(it.date) }.toSet(),
                 schedules = schedulesByEntry[entity.id].orEmpty().map {
                     ScheduleVersion(LocalDate.ofEpochDay(it.effectiveFrom), decodeWeekdays(it.weekdaysMask))
@@ -230,6 +241,7 @@ class TrackerRepository(private val database: TrackerDatabase) {
         startDate: LocalDate,
         colorArgb: Int?,
         iconKey: String?,
+        reminderMinuteOfDay: Int?,
     ) {
         val entry = EntryEntity(
             title = title,
@@ -238,6 +250,7 @@ class TrackerRepository(private val database: TrackerDatabase) {
             dueDate = dueDate?.toEpochDay(),
             colorArgb = colorArgb,
             iconKey = iconKey,
+            reminderMinuteOfDay = reminderMinuteOfDay,
         )
         val schedule = if (kind == EntryKind.HABIT) {
             HabitScheduleEntity(0, startDate.toEpochDay(), encodeWeekdays(days))
@@ -253,6 +266,7 @@ class TrackerRepository(private val database: TrackerDatabase) {
         dueDate: LocalDate?,
         colorArgb: Int?,
         iconKey: String?,
+        reminderMinuteOfDay: Int?,
     ) {
         val updated = EntryEntity(
             id = entry.id,
@@ -264,8 +278,9 @@ class TrackerRepository(private val database: TrackerDatabase) {
             colorArgb = colorArgb,
             tags = entry.tags.takeIf { kind == EntryKind.HABIT }?.joinToString("|"),
             iconKey = iconKey,
+            reminderMinuteOfDay = reminderMinuteOfDay,
         )
-        val schedule = if (kind == EntryKind.HABIT && days != entry.daysForEditing()) {
+        val schedule = if (kind == EntryKind.HABIT && (entry.kind != EntryKind.HABIT || days != entry.daysForEditing())) {
             HabitScheduleEntity(entry.id, LocalDate.now().plusDays(1).toEpochDay(), encodeWeekdays(days))
         } else null
         database.withTransaction { dao.update(updated, schedule) }
