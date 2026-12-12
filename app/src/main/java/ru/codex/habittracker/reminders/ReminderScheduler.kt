@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -108,16 +109,25 @@ object ReminderScheduler {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val message = if (entry.kind == EntryKind.HABIT) "Сегодня по плану" else "Сегодня срок выполнения"
-            NotificationManagerCompat.from(context).notify(
-                entry.id.hashCode(),
-                NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle(entry.title)
-                    .setContentText(message)
-                    .setContentIntent(open)
-                    .setAutoCancel(true)
-                    .build(),
-            )
+            if (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+            ) {
+                try {
+                    NotificationManagerCompat.from(context).notify(
+                        entry.id.hashCode(),
+                        NotificationCompat.Builder(context, CHANNEL_ID)
+                            .setSmallIcon(R.drawable.ic_notification)
+                            .setContentTitle(entry.title)
+                            .setContentText(message)
+                            .setContentIntent(open)
+                            .setAutoCancel(true)
+                            .build(),
+                    )
+                } catch (error: SecurityException) {
+                    Log.w("ReminderScheduler", "Notification permission changed before delivery", error)
+                }
+            }
         }
         schedule(context, entry)
     }

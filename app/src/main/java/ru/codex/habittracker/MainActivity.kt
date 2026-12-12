@@ -14,6 +14,7 @@ import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -40,11 +41,13 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -84,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -100,6 +104,9 @@ import ru.codex.habittracker.data.TrackerDatabase
 import ru.codex.habittracker.data.TrackerEntry
 import ru.codex.habittracker.data.TrackerRepository
 import ru.codex.habittracker.reminders.ReminderScheduler
+import ru.codex.habittracker.rewards.FlameTiers
+import ru.codex.habittracker.rewards.currentStreak
+import ru.codex.habittracker.widget.TodayWidgetUpdater
 
 private val Forest = Color(0xFF49634C)
 private val Sage = Color(0xFFE5EBDD)
@@ -121,7 +128,6 @@ private val entryIconOptions = listOf(
 )
 private data class EntryColorOption(val name: String, val argb: Int)
 private val entryColorOptions = listOf(
-    EntryColorOption("Зелёный", 0xFF689B70.toInt()), EntryColorOption("Бирюзовый", 0xFF36A89A.toInt()),
     EntryColorOption("Голубой", 0xFF4C9BCB.toInt()), EntryColorOption("Синий", 0xFF6088C7.toInt()),
     EntryColorOption("Фиолетовый", 0xFF8B72C7.toInt()), EntryColorOption("Розовый", 0xFFD16F9B.toInt()),
     EntryColorOption("Красный", 0xFFD45F58.toInt()), EntryColorOption("Оранжевый", 0xFFDC8A45.toInt()),
@@ -156,7 +162,10 @@ private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         coroutineScope.launch { ReminderScheduler.scheduleAll(context, entries) }
     }
-    LaunchedEffect(entries) { ReminderScheduler.scheduleAll(context, entries) }
+    LaunchedEffect(entries) {
+        ReminderScheduler.scheduleAll(context, entries)
+        TodayWidgetUpdater.update(context, entries)
+    }
     var page by remember { mutableStateOf(if (openEntryId == null) AppPage.TODAY else AppPage.ENTRY_CALENDAR) }
     var editingEntry by remember { mutableStateOf<TrackerEntry?>(null) }
     var selectedEntryId by remember { mutableStateOf(openEntryId) }
@@ -228,7 +237,7 @@ private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
                         Column {
                             val openedEntry = entries.firstOrNull { it.id == selectedEntryId }
                             Text(
-                                if (page == AppPage.ENTRY_CALENDAR && openedEntry != null) openedEntry.title else "Мой ритм",
+                                if (page == AppPage.ENTRY_CALENDAR && openedEntry != null) openedEntry.title else "Чекопотам",
                                 fontWeight = FontWeight.Bold,
                             )
                             if (page == AppPage.TODAY) {
@@ -392,6 +401,8 @@ private fun TodayPage(
                 EntryCard(
                     entry = entry,
                     subtitle = "Привычка · серия ${currentStreak(entry, today)} дн.",
+                    streak = currentStreak(entry, today),
+                    completedToday = isCompleteOn(entry, today),
                     onOpen = { onOpen(entry) },
                     onEdit = { onEdit(entry) },
                     onArchive = { onArchive(entry) },
@@ -437,7 +448,8 @@ private fun TodayPage(
             items(tasksDoneToday, key = { "done-${it.id}" }) { entry ->
                 EntryCard(
                     entry = entry,
-                    subtitle = "Разовое дело · выполнено сегодня",
+                    subtitle = "Разовое дело",
+                    completedToday = true,
                     onOpen = { onOpen(entry) },
                     onEdit = { onEdit(entry) },
                     onArchive = { onArchive(entry) },
@@ -741,7 +753,7 @@ private fun StatsPage(entries: List<TrackerEntry>, today: LocalDate, modifier: M
     val habits = entries.filter { it.kind == EntryKind.HABIT && !it.isArchivedOn(today) }
     val doneToday = entries.count { !it.isArchivedOn(today) && isCompleteOn(it, today) }
     Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SectionTitle("Небольшой обзор", "Сегодня")
@@ -761,17 +773,31 @@ private fun StatsPage(entries: List<TrackerEntry>, today: LocalDate, modifier: M
             EmptyCard("Пока нечего считать", "Добавь привычку, чтобы увидеть серию.")
         } else {
             habits.forEach { habit ->
+                val streak = currentStreak(habit, today)
+                val level = FlameTiers.current(streak)
+                val next = FlameTiers.next(streak)
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("${habit.iconKey ?: "🌱"}  ${habit.title}", fontWeight = FontWeight.Medium)
-                        Text("${currentStreak(habit, today)} дн.", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${habit.iconKey ?: "🌱"}  ${habit.title}", fontWeight = FontWeight.Medium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (level != null) Icon(Icons.Outlined.LocalFireDepartment, contentDescription = "Огонёк: ${level.name}", tint = Color(level.colorArgb))
+                                Text("$streak дн.", color = level?.let { Color(it.colorArgb) } ?: MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(
+                            when {
+                                next != null && level == null -> "До первого огонька: ${next.threshold - streak} дн."
+                                next != null -> "${level?.name} · до уровня «${next.name}»: ${next.threshold - streak} дн."
+                                else -> "Легендарная серия · максимальный уровень"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
+            Text("Уровни: 7 · 14 · 30 · 60 · 100 · 180 дней серии", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -799,13 +825,16 @@ private fun EmptyCard(title: String, body: String) {
 private fun EntryCard(
     entry: TrackerEntry,
     subtitle: String,
+    streak: Int? = null,
+    completedToday: Boolean = false,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onArchive: (() -> Unit)? = null,
 ) {
     Card(
         onClick = onOpen,
-        colors = CardDefaults.cardColors(containerColor = entrySurfaceColor(entry)),
+        colors = CardDefaults.cardColors(containerColor = if (completedToday) MaterialTheme.colorScheme.secondaryContainer else entrySurfaceColor(entry)),
+        border = if (completedToday) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         shape = RoundedCornerShape(20.dp),
     ) {
         Row(
@@ -814,8 +843,18 @@ private fun EntryCard(
         ) {
             Text(entry.iconKey ?: defaultIconKey(entry.kind), modifier = Modifier.padding(end = 12.dp), fontSize = 28.sp)
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Text(entry.title, fontWeight = FontWeight.SemiBold)
+                Text(entry.title, fontWeight = FontWeight.SemiBold, textDecoration = if (completedToday) TextDecoration.LineThrough else null)
+                if (completedToday) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.size(4.dp))
+                        Text("Готово сегодня", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
                 Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            }
+            streak?.let { FlameTiers.current(it) }?.let { level ->
+                Icon(Icons.Outlined.LocalFireDepartment, contentDescription = "Огонёк: ${level.name}", tint = Color(level.colorArgb))
             }
             IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, contentDescription = "Изменить") }
             if (onArchive != null) {
@@ -825,13 +864,13 @@ private fun EntryCard(
     }
 }
 
-private fun entryAccentColor(entry: TrackerEntry): Color = entry.colorArgb?.let(::Color) ?: when (entry.kind) {
-    EntryKind.HABIT -> Color(0xFF689B70)
-    EntryKind.TASK -> Color(0xFF6088C7)
-}
+private val reservedCompletionColors = setOf(0xFF689B70.toInt(), 0xFF36A89A.toInt())
+private fun entryAccentColor(entry: TrackerEntry): Color = Color(
+    entry.colorArgb?.takeUnless { it in reservedCompletionColors } ?: defaultColorArgb(entry.kind)
+)
 
 private fun defaultColorArgb(kind: EntryKind): Int = when (kind) {
-    EntryKind.HABIT -> 0xFF689B70.toInt()
+    EntryKind.HABIT -> 0xFF8B72C7.toInt()
     EntryKind.TASK -> 0xFF6088C7.toInt()
 }
 
@@ -857,7 +896,7 @@ private fun EntryFormDialog(
     var days by remember(initial?.id) { mutableStateOf(initial?.daysForEditing() ?: DayOfWeek.values().toSet()) }
     var dueDate by remember(initial?.id) { mutableStateOf(initial?.dueDate) }
     var startDate by remember(initial?.id) { mutableStateOf(initial?.createdOn ?: LocalDate.now()) }
-    var colorArgb by remember(initial?.id) { mutableStateOf(initial?.colorArgb) }
+    var colorArgb by remember(initial?.id) { mutableStateOf(initial?.colorArgb?.takeUnless { it in reservedCompletionColors }) }
     var selectedIconKey by remember(initial?.id) { mutableStateOf(initial?.iconKey ?: defaultIconKey(initial?.kind ?: EntryKind.HABIT)) }
     var reminderMinuteOfDay by remember(initial?.id) { mutableStateOf(initial?.reminderMinuteOfDay) }
     var colorMenuOpen by remember(initial?.id) { mutableStateOf(false) }
@@ -1022,28 +1061,6 @@ private fun shortWeekday(day: DayOfWeek): String = when (day) {
     DayOfWeek.FRIDAY -> "Пт"
     DayOfWeek.SATURDAY -> "Сб"
     DayOfWeek.SUNDAY -> "Вс"
-}
-
-private fun currentStreak(entry: TrackerEntry, today: LocalDate): Int {
-    if (entry.kind != EntryKind.HABIT || entry.schedules.isEmpty()) return 0
-    var cursor = today
-    if (entry.isArchivedOn(today)) {
-        val lastArchive = entry.statuses.lastOrNull { it.archived && !it.effectiveFrom.isAfter(today) }
-        if (lastArchive != null) cursor = lastArchive.effectiveFrom.minusDays(1)
-    } else if (entry.isScheduledOn(cursor) && cursor !in entry.completedDates) {
-        cursor = cursor.minusDays(1)
-    }
-    var count = 0
-    var scanned = 0
-    while (!cursor.isBefore(entry.createdOn) && scanned < 740) {
-        if (entry.isScheduledOn(cursor)) {
-            if (cursor !in entry.completedDates) break
-            count++
-        }
-        cursor = cursor.minusDays(1)
-        scanned++
-    }
-    return count
 }
 
 @Composable
