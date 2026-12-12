@@ -65,6 +65,8 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -98,6 +100,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 import ru.codex.habittracker.data.EntryKind
+import ru.codex.habittracker.data.BackupManager
 import ru.codex.habittracker.data.ThemeMode
 import ru.codex.habittracker.data.ThemePreferences
 import ru.codex.habittracker.data.TrackerDatabase
@@ -156,11 +159,33 @@ private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
     val context = LocalContext.current.applicationContext
     val repository = remember { TrackerRepository(TrackerDatabase.get(context)) }
     val themePreferences = remember { ThemePreferences(context) }
+    val backupManager = remember { BackupManager(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
     val entries by repository.observeEntries().collectAsState(initial = emptyList())
     val themeMode by themePreferences.mode.collectAsState(initial = ThemeMode.SYSTEM)
     val coroutineScope = rememberCoroutineScope()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         coroutineScope.launch { ReminderScheduler.scheduleAll(context, entries) }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) coroutineScope.launch {
+            try {
+                val count = backupManager.exportTo(uri)
+                snackbarHostState.showSnackbar("Сохранено записей: $count")
+            } catch (error: Exception) {
+                snackbarHostState.showSnackbar(error.message ?: "Не удалось сохранить копию")
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) coroutineScope.launch {
+            try {
+                val count = backupManager.importFrom(uri)
+                snackbarHostState.showSnackbar("Восстановлено записей: $count")
+            } catch (error: Exception) {
+                snackbarHostState.showSnackbar(error.message ?: "Не удалось восстановить данные")
+            }
+        }
     }
     LaunchedEffect(entries) {
         ReminderScheduler.scheduleAll(context, entries)
@@ -224,6 +249,7 @@ private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
         }
         Scaffold(
             containerColor = colors.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     navigationIcon = {
@@ -308,6 +334,7 @@ private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
                     onOpen = { entry -> selectedEntryId = entry.id; page = AppPage.ENTRY_CALENDAR },
                     onEdit = { entry -> editingEntry = entry; showEntryForm = true },
                     onArchive = { entry -> coroutineScope.launch { repository.archive(entry) } },
+                    onRestore = { entry -> coroutineScope.launch { repository.restore(entry) } },
                 )
                 AppPage.HISTORY -> HistoryPage(
                     entries = entries,
@@ -325,6 +352,8 @@ private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
                     today = today,
                     modifier = Modifier.padding(padding),
                     onOpenCalendar = { page = AppPage.HISTORY },
+                    onExport = { exportLauncher.launch("chekopotam-backup-${LocalDate.now()}.json") },
+                    onImport = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                 )
                 AppPage.ENTRY_CALENDAR -> {
                     val selectedEntry = entries.firstOrNull { it.id == selectedEntryId }
@@ -377,6 +406,7 @@ private fun TodayPage(
     onOpen: (TrackerEntry) -> Unit,
     onEdit: (TrackerEntry) -> Unit,
     onArchive: (TrackerEntry) -> Unit,
+    onRestore: (TrackerEntry) -> Unit,
 ) {
     val habits = entries.filter { it.kind == EntryKind.HABIT && !it.isArchivedOn(today) && it.isScheduledOn(today) }
     val tasks = entries.filter {
@@ -387,6 +417,7 @@ private fun TodayPage(
         it.kind == EntryKind.TASK && !it.isArchivedOn(today) && it.taskCompletedOn == null && it.dueDate?.isAfter(today) == true
     }.sortedBy { it.dueDate }
     val tasksDoneToday = entries.filter { it.kind == EntryKind.TASK && !it.isArchivedOn(today) && it.taskCompletedOn == today }
+    val archivedEntries = entries.filter { it.isArchivedOn(today) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -456,6 +487,17 @@ private fun TodayPage(
                 )
             }
         }
+        item { Spacer(Modifier.height(4.dp)); SectionTitle("Архив", "${archivedEntries.size}") }
+        if (archivedEntries.isEmpty()) {
+            item { EmptyCard("Архив пуст", "Здесь появятся убранные привычки и дела.") }
+        } else {
+            items(archivedEntries, key = { "archived-${it.id}" }) { entry ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${entry.iconKey ?: defaultIconKey(entry.kind)}  ${entry.title}", modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onRestore(entry) }) { Text("Вернуть") }
+                }
+            }
+        }
         item { Spacer(Modifier.height(72.dp)) }
     }
 }
@@ -519,7 +561,7 @@ private fun HistoryPage(
                     onToggle = { checked -> onToggle(entry, selectedDate, checked) },
                 )
                 if (entry.isArchivedOn(today) && selectedDate == today && !entry.willRestoreAfter(today)) {
-                    TextButton(onClick = { onRestore(entry) }) { Text("Вернуть завтра") }
+                    TextButton(onClick = { onRestore(entry) }) { Text("Вернуть сегодня") }
                 }
             }
         }
@@ -749,7 +791,14 @@ private fun MonthCalendar(
 }
 
 @Composable
-private fun StatsPage(entries: List<TrackerEntry>, today: LocalDate, modifier: Modifier = Modifier, onOpenCalendar: () -> Unit) {
+private fun StatsPage(
+    entries: List<TrackerEntry>,
+    today: LocalDate,
+    modifier: Modifier = Modifier,
+    onOpenCalendar: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+) {
     val habits = entries.filter { it.kind == EntryKind.HABIT && !it.isArchivedOn(today) }
     val doneToday = entries.count { !it.isArchivedOn(today) && isCompleteOn(it, today) }
     Column(
@@ -799,6 +848,24 @@ private fun StatsPage(entries: List<TrackerEntry>, today: LocalDate, modifier: M
             }
             Text("Уровни: 7 · 14 · 30 · 60 · 100 · 180 дней серии", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        SectionTitle("Резервная копия", "")
+        Text(
+            "При обновлении поверх старой версии записи сохраняются. Перед удалением приложения сохрани копию в файл.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
+            Text("Сохранить копию в файл")
+        }
+        OutlinedButton(onClick = onImport, enabled = entries.isEmpty(), modifier = Modifier.fillMaxWidth()) {
+            Text("Восстановить из файла")
+        }
+        Text(
+            if (entries.isEmpty()) "Для восстановления выбери ранее сохранённый файл."
+            else "Восстановление доступно только в пустом приложении. Файл копии хранится без пароля.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }
 

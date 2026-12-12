@@ -73,6 +73,21 @@ data class EntryStatusEntity(
 
 @Dao
 interface TrackerDao {
+    @Query("SELECT COUNT(*) FROM entries")
+    suspend fun countEntries(): Int
+
+    @Query("SELECT * FROM entries ORDER BY id")
+    suspend fun allEntries(): List<EntryEntity>
+
+    @Query("SELECT * FROM habit_schedules ORDER BY entryId, effectiveFrom")
+    suspend fun allSchedules(): List<HabitScheduleEntity>
+
+    @Query("SELECT * FROM habit_completions ORDER BY entryId, date")
+    suspend fun allCompletions(): List<HabitCompletionEntity>
+
+    @Query("SELECT * FROM entry_status_changes ORDER BY entryId, effectiveFrom")
+    suspend fun allStatuses(): List<EntryStatusEntity>
+
     @Query("SELECT * FROM entries ORDER BY createdOn, id")
     fun observeEntries(): Flow<List<EntryEntity>>
 
@@ -323,11 +338,11 @@ class TrackerRepository(private val database: TrackerDatabase) {
     }
 
     suspend fun restore(entry: TrackerEntry) {
-        val tomorrow = LocalDate.now().plusDays(1)
+        val today = LocalDate.now()
         database.withTransaction {
-            dao.saveStatusChange(EntryStatusEntity(entry.id, tomorrow.toEpochDay(), false))
+            dao.saveStatusChange(EntryStatusEntity(entry.id, today.toEpochDay(), false))
             if (entry.kind == EntryKind.HABIT) {
-                dao.saveSchedule(HabitScheduleEntity(entry.id, tomorrow.toEpochDay(), encodeWeekdays(entry.daysForEditing())))
+                dao.saveSchedule(HabitScheduleEntity(entry.id, today.toEpochDay(), encodeWeekdays(entry.daysForEditing())))
             }
         }
     }
