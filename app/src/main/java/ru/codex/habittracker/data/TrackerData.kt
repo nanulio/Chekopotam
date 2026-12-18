@@ -1,5 +1,6 @@
 package ru.codex.habittracker.data
 
+import org.json.JSONObject
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
@@ -115,6 +116,9 @@ interface TrackerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveCompletion(completion: HabitCompletionEntity)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM habit_completions WHERE entryId = :entryId AND date = :date)")
+    suspend fun hasCompletion(entryId: Long, date: Long): Boolean
+
     @Query("DELETE FROM habit_completions WHERE entryId = :entryId AND date = :date")
     suspend fun deleteCompletion(entryId: Long, date: Long)
 
@@ -127,9 +131,12 @@ interface TrackerDao {
     @Query("SELECT * FROM entries WHERE id = :entryId")
     suspend fun getEntry(entryId: Long): EntryEntity?
 
+    @Query("SELECT COALESCE(MAX(id), 0) + 1 FROM entries WHERE id < 1000000000")
+    suspend fun nextPhoneId(): Long
+
     @Transaction
     suspend fun create(entry: EntryEntity, schedule: HabitScheduleEntity?): Long {
-        val id = insertEntry(entry)
+        val id = insertEntry(entry.copy(id = nextPhoneId().also { check(it < 1000000000L) }))
         if (schedule != null) saveSchedule(schedule.copy(entryId = id))
         return id
     }
@@ -180,10 +187,17 @@ abstract class TrackerDatabase : RoomDatabase() {
 }
 
 enum class EntryKind { HABIT, TASK }
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ThemeMode { SYSTEM, LIGHT, DARK, GRAPHITE, COFFEE, AMOLED }
 
 data class ScheduleVersion(val effectiveFrom: LocalDate, val days: Set<DayOfWeek>)
 data class StatusVersion(val effectiveFrom: LocalDate, val archived: Boolean)
+
+private fun metadata(raw: String?): JSONObject =
+    if (raw.isNullOrBlank()) JSONObject()
+    else runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("legacy", raw) }
+
+private fun details(raw: String?, goal: Int, unit: String, category: String) =
+    metadata(raw).put("goal", goal).put("unit", unit).put("category", category).toString()
 
 data class TrackerEntry(
     val id: Long,
@@ -193,13 +207,21 @@ data class TrackerEntry(
     val dueDate: LocalDate?,
     val taskCompletedOn: LocalDate?,
     val colorArgb: Int?,
-    val tags: Set<String>,
+    val tags: String?,
     val iconKey: String?,
     val reminderMinuteOfDay: Int?,
     val completedDates: Set<LocalDate>,
     val schedules: List<ScheduleVersion>,
     val statuses: List<StatusVersion>,
 ) {
+    private val info = metadata(tags)
+    val goal = info.optInt("goal", 1).coerceIn(1, 999999)
+    val unit = info.optString("unit", "")
+    val category = info.optString("category", "")
+    val order = info.optDouble("order", Int.MAX_VALUE.toDouble())
+    fun countOn(date: LocalDate) = if (date in completedDates) goal
+        else (info.optJSONObject("counts")?.optInt(date.toEpochDay().toString()) ?: 0).coerceIn(0, goal-1)
+
     fun isArchivedOn(date: LocalDate): Boolean = statuses.lastOrNull { !it.effectiveFrom.isAfter(date) }?.archived ?: false
 
     fun willRestoreAfter(date: LocalDate): Boolean = statuses.lastOrNull()?.let { !it.archived && it.effectiveFrom.isAfter(date) } == true
@@ -234,7 +256,7 @@ class TrackerRepository(private val database: TrackerDatabase) {
                 dueDate = entity.dueDate?.let(LocalDate::ofEpochDay),
                 taskCompletedOn = entity.taskCompletedOn?.let(LocalDate::ofEpochDay),
                 colorArgb = entity.colorArgb,
-                tags = entity.tags.orEmpty().split('|').filter(String::isNotBlank).toSet(),
+                tags = entity.tags,
                 iconKey = entity.iconKey,
                 reminderMinuteOfDay = entity.reminderMinuteOfDay,
                 completedDates = completionsByEntry[entity.id].orEmpty().map { LocalDate.ofEpochDay(it.date) }.toSet(),
@@ -245,7 +267,7 @@ class TrackerRepository(private val database: TrackerDatabase) {
                     StatusVersion(LocalDate.ofEpochDay(it.effectiveFrom), it.archived)
                 },
             )
-        }
+        }.sortedBy { it.order }
     }
 
     suspend fun create(
@@ -257,11 +279,13 @@ class TrackerRepository(private val database: TrackerDatabase) {
         colorArgb: Int?,
         iconKey: String?,
         reminderMinuteOfDay: Int?,
+        goal: Int, unit: String, category: String,
     ) {
         val entry = EntryEntity(
             title = title,
             kind = kind.name,
             createdOn = startDate.toEpochDay(),
+            tags = details(null, goal, unit, category),
             dueDate = dueDate?.toEpochDay(),
             colorArgb = colorArgb,
             iconKey = iconKey,
@@ -282,6 +306,7 @@ class TrackerRepository(private val database: TrackerDatabase) {
         colorArgb: Int?,
         iconKey: String?,
         reminderMinuteOfDay: Int?,
+        goal: Int, unit: String, category: String,
     ) {
         val updated = EntryEntity(
             id = entry.id,
@@ -291,7 +316,7 @@ class TrackerRepository(private val database: TrackerDatabase) {
             dueDate = dueDate?.toEpochDay(),
             taskCompletedOn = entry.taskCompletedOn?.toEpochDay(),
             colorArgb = colorArgb,
-            tags = entry.tags.takeIf { kind == EntryKind.HABIT }?.joinToString("|"),
+            tags = details(entry.tags, goal, unit, category),
             iconKey = iconKey,
             reminderMinuteOfDay = reminderMinuteOfDay,
         )
@@ -301,13 +326,44 @@ class TrackerRepository(private val database: TrackerDatabase) {
         database.withTransaction { dao.update(updated, schedule) }
     }
 
+    suspend fun reorder(ids: List<Long>) = database.withTransaction {
+        ids.forEachIndexed { index, id ->
+            val row = dao.getEntry(id) ?: return@forEachIndexed
+            val info = metadata(row.tags)
+            if (info.optDouble("order") != index.toDouble())
+                dao.updateEntry(row.copy(tags = info.put("order", index).toString()))
+        }
+    }
+
+    suspend fun adjust(entry: TrackerEntry, date: LocalDate, delta: Int) = database.withTransaction {
+        if (!entry.isScheduledOn(date) || date.isAfter(LocalDate.now())) return@withTransaction
+        val row = dao.getEntry(entry.id) ?: return@withTransaction
+        val info = metadata(row.tags)
+        val goal = info.optInt("goal", 1).coerceIn(1,999999)
+        val counts = info.optJSONObject("counts") ?: JSONObject()
+        val day = date.toEpochDay()
+        val key = day.toString()
+        val old = if (dao.hasCompletion(entry.id, day)) goal else counts.optInt(key).coerceIn(0,goal-1)
+        val n = (old + delta).coerceIn(0,goal)
+        if (n == goal) dao.saveCompletion(HabitCompletionEntity(entry.id,day))
+        else dao.deleteCompletion(entry.id,day)
+        if (n in 1 until goal) counts.put(key,n) else counts.remove(key)
+        dao.updateEntry(row.copy(tags = info.put("counts",counts).toString()))
+    }
+
     suspend fun setCompletion(entry: TrackerEntry, date: LocalDate, checked: Boolean) {
         if (date.isAfter(LocalDate.now()) || entry.isArchivedOn(date) || date.isBefore(entry.createdOn)) return
         when (entry.kind) {
             EntryKind.HABIT -> {
                 if (!entry.isScheduledOn(date)) return
                 if (checked) dao.saveCompletion(HabitCompletionEntity(entry.id, date.toEpochDay()))
-                else dao.deleteCompletion(entry.id, date.toEpochDay())
+                else database.withTransaction {
+                    dao.deleteCompletion(entry.id, date.toEpochDay())
+                    val row = dao.getEntry(entry.id) ?: return@withTransaction
+                    val info = metadata(row.tags)
+                    if (info.optJSONObject("counts")?.remove(date.toEpochDay().toString()) != null)
+                        dao.updateEntry(row.copy(tags = info.toString()))
+                }
             }
             EntryKind.TASK -> {
                 val completion = if (checked) date.toEpochDay() else entry.taskCompletedOn

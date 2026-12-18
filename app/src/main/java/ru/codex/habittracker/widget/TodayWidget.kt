@@ -74,9 +74,9 @@ object TodayWidgetUpdater {
                 if (habitsClosed) R.drawable.ic_widget_done else R.drawable.ic_widget_flame,
             ).setTint(flameColor))
             setTextViewText(R.id.widget_today_count, "$completed из ${relevant.size}")
-            setTextViewText(R.id.widget_first, pending.getOrNull(0)?.title
+            setTextViewText(R.id.widget_first, pending.getOrNull(0)?.let { if (it.goal > 1) "${it.countOn(today)}/${it.goal} ${it.title}" else it.title }
                 ?: if (relevant.isEmpty()) "Добавь первую привычку" else "✓  Всё готово сегодня")
-            setTextViewText(R.id.widget_second, pending.getOrNull(1)?.title
+            setTextViewText(R.id.widget_second, pending.getOrNull(1)?.let { if (it.goal > 1) "${it.countOn(today)}/${it.goal} ${it.title}" else it.title }
                 ?: if (pending.isEmpty() && relevant.isNotEmpty()) "Так держать!" else "")
             setViewVisibility(R.id.widget_first_check, if (pending.isNotEmpty()) View.VISIBLE else View.GONE)
             setViewVisibility(R.id.widget_second_check, if (pending.size > 1) View.VISIBLE else View.GONE)
@@ -153,7 +153,8 @@ class WidgetCompleteReceiver : android.content.BroadcastReceiver() {
                         EntryKind.TASK -> entry.taskCompletedOn == null &&
                             (entry.dueDate == null || !entry.dueDate.isAfter(today))
                     }
-                    if (eligible) repository.setCompletion(entry, today, true)
+                    if (eligible && entry.goal > 1) repository.adjust(entry, today, 1)
+                    else if (eligible) repository.setCompletion(entry, today, true)
                 }
                 val updated = repository.observeEntries().first()
                 TodayWidgetUpdater.update(appContext, updated)

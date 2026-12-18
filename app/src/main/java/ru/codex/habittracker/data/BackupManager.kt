@@ -21,8 +21,7 @@ class BackupManager(context: Context) {
     private val dao = database.trackerDao()
     private val themePreferences = ThemePreferences(appContext)
 
-    suspend fun exportTo(uri: Uri): Int = withContext(Dispatchers.IO) {
-        val snapshot = database.withTransaction {
+    private suspend fun readSnapshot() = database.withTransaction {
             BackupSnapshot(
                 entries = dao.allEntries(),
                 schedules = dao.allSchedules(),
@@ -31,6 +30,34 @@ class BackupManager(context: Context) {
                 theme = themePreferences.mode.first(),
             )
         }
+    suspend fun sync(host: String, secret: String): Int = withContext(Dispatchers.IO) {
+        val original = readSnapshot()
+        val prefs = appContext.getSharedPreferences("pc-sync", Context.MODE_PRIVATE)
+        val (requestId, response) = exchange(host, secret, original.toJson(), prefs.getString("lastReply", null))
+        val merged = BackupSnapshot.fromJson(response)
+        if (original == merged) {
+            prefs.edit().putString("lastReply", requestId).putString("host", host).commit()
+            return@withContext original.entries.size
+        }
+        val old = original.entries.associateBy { it.id }
+        require(merged.entries.map { it.id }.containsAll(old.keys))
+        database.withTransaction {
+            check(readSnapshot() == original) { "Во время обмена записи изменились. Повтори синхронизацию." }
+            merged.entries.forEach {
+                if (it.id in old) dao.updateEntry(it) else dao.insertEntry(it)
+            }
+            val removed = original.completions.toSet() - merged.completions.toSet()
+            removed.forEach { dao.deleteCompletion(it.entryId, it.date) }
+            merged.completions.forEach { dao.saveCompletion(it) }
+            merged.schedules.forEach { dao.saveSchedule(it) }
+            merged.statuses.forEach { dao.saveStatusChange(it) }
+        }
+        prefs.edit().putString("lastReply", requestId).putString("host", host).commit()
+        merged.entries.size
+    }
+
+    suspend fun exportTo(uri: Uri): Int = withContext(Dispatchers.IO) {
+        val snapshot = readSnapshot()
         val bytes = snapshot.toJson().toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_BACKUP_BYTES) { "Копия слишком большая для сохранения" }
         val output = appContext.contentResolver.openOutputStream(uri, "wt")

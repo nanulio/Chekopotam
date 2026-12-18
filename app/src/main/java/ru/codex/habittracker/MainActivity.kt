@@ -1,6 +1,17 @@
 package ru.codex.habittracker
 
 import android.os.Bundle
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.shadow
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import android.Manifest
 import android.app.TimePickerDialog
 import android.content.pm.PackageManager
@@ -156,6 +167,7 @@ private enum class EntryDatePickerTarget { DUE_DATE, START_DATE }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
+    AutoExchange()
     val context = LocalContext.current.applicationContext
     val repository = remember { TrackerRepository(TrackerDatabase.get(context)) }
     val themePreferences = remember { ThemePreferences(context) }
@@ -201,10 +213,10 @@ private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
     val isDarkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+        ThemeMode.DARK, ThemeMode.GRAPHITE, ThemeMode.COFFEE, ThemeMode.AMOLED -> true
     }
     val today = LocalDate.now()
-    val palette = if (isDarkTheme) {
+    val palette = if (themeMode in setOf(ThemeMode.GRAPHITE, ThemeMode.COFFEE, ThemeMode.AMOLED)) extraColors(themeMode) else if (isDarkTheme) {
         darkColorScheme(
             primary = Color(0xFFA8C9AA),
             onPrimary = Color(0xFF19331D),
@@ -333,6 +345,8 @@ private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
                     modifier = Modifier.padding(padding),
                     onOpen = { entry -> selectedEntryId = entry.id; page = AppPage.ENTRY_CALENDAR },
                     onEdit = { entry -> editingEntry = entry; showEntryForm = true },
+                    onAdjust = { entry, delta -> coroutineScope.launch { repository.adjust(entry, today, delta) } },
+                    onOrder = { ids -> coroutineScope.launch { repository.reorder(ids) } },
                     onArchive = { entry -> coroutineScope.launch { repository.archive(entry) } },
                     onRestore = { entry -> coroutineScope.launch { repository.restore(entry) } },
                 )
@@ -375,11 +389,11 @@ private fun HabitTrackerApp(window: Window, openEntryId: Long?) {
             EntryFormDialog(
                 initial = editingEntry,
                 onDismiss = { showEntryForm = false },
-                onSave = { title, kind, days, dueDate, startDate, colorArgb, iconKey, reminderMinuteOfDay ->
+                onSave = { title, kind, days, dueDate, startDate, colorArgb, iconKey, reminderMinuteOfDay, goal, unit, category ->
                     coroutineScope.launch {
                         val previous = editingEntry
-                        if (previous == null) repository.create(title, kind, days, dueDate, startDate, colorArgb, iconKey, reminderMinuteOfDay)
-                        else repository.update(previous, title, kind, days, dueDate, colorArgb, iconKey, reminderMinuteOfDay)
+                        if (previous == null) repository.create(title, kind, days, dueDate, startDate, colorArgb, iconKey, reminderMinuteOfDay, goal, unit, category)
+                        else repository.update(previous, title, kind, days, dueDate, colorArgb, iconKey, reminderMinuteOfDay, goal, unit, category)
                         showEntryForm = false
                         if (reminderMinuteOfDay != null && Build.VERSION.SDK_INT >= 33 &&
                             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -405,31 +419,55 @@ private fun TodayPage(
     modifier: Modifier = Modifier,
     onOpen: (TrackerEntry) -> Unit,
     onEdit: (TrackerEntry) -> Unit,
+    onAdjust: (TrackerEntry, Int) -> Unit,
+    onOrder: (List<Long>) -> Unit,
     onArchive: (TrackerEntry) -> Unit,
     onRestore: (TrackerEntry) -> Unit,
 ) {
     val habits = entries.filter { it.kind == EntryKind.HABIT && !it.isArchivedOn(today) && it.isScheduledOn(today) }
-    val tasks = entries.filter {
+    val categories = entries.filter { it.kind == EntryKind.TASK && !it.isArchivedOn(today) }.map { it.category }.filter { it.isNotBlank() }.distinct()
+    var chosen by remember(categories) { mutableStateOf<String?>(null) }
+    val filtered = entries.filter { chosen == null || it.category == chosen }
+    val tasks = filtered.filter {
         it.kind == EntryKind.TASK && !it.isArchivedOn(today) && it.taskCompletedOn == null &&
             (it.dueDate == null || !it.dueDate.isAfter(today))
     }
-    val futureTasks = entries.filter {
+    val futureTasks = filtered.filter {
         it.kind == EntryKind.TASK && !it.isArchivedOn(today) && it.taskCompletedOn == null && it.dueDate?.isAfter(today) == true
-    }.sortedBy { it.dueDate }
-    val tasksDoneToday = entries.filter { it.kind == EntryKind.TASK && !it.isArchivedOn(today) && it.taskCompletedOn == today }
+    }.sortedWith(compareBy({ it.order }, { it.dueDate }))
+    val tasksDoneToday = filtered.filter { it.kind == EntryKind.TASK && !it.isArchivedOn(today) && it.taskCompletedOn == today }
     val archivedEntries = entries.filter { it.isArchivedOn(today) }
 
+    val list = rememberLazyListState()
+    fun move(entry: TrackerEntry, group: List<TrackerEntry>, dy: Float) {
+        val visible = list.layoutInfo.visibleItemsInfo
+        val from = visible.firstOrNull { it.key == entry.id } ?: return
+        val center = from.offset + from.size/2 + dy
+        val target = visible.filter { item -> group.any { it.id == item.key } }
+            .minByOrNull { kotlin.math.abs(it.offset + it.size/2 - center) } ?: return
+        if (target.key == entry.id) return
+        val ordered = group.map { it.id }.toMutableList()
+        val index = ordered.indexOf(target.key as Long)
+        ordered.remove(entry.id)
+        ordered.add(index,entry.id)
+        val iterator = ordered.iterator()
+        onOrder(entries.map { if (it.id in ordered) iterator.next() else it.id })
+    }
     LazyColumn(
+        state = list,
         modifier = modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { DayHero(entries, today) }
         item { SectionTitle("Привычки на сегодня", "${habits.count { isCompleteOn(it, today) }} из ${habits.size}") }
         if (habits.isEmpty()) {
             item { EmptyCard("Пока нет привычек", "Добавь первую — она появится здесь в запланированные дни.") }
         } else {
             items(habits, key = { it.id }) { entry ->
                 EntryCard(
+                    onDrop = { move(entry, habits, it) },
+                    onAdjust = { onAdjust(entry, it) },
                     entry = entry,
                     subtitle = "Привычка · серия ${currentStreak(entry, today)} дн.",
                     streak = currentStreak(entry, today),
@@ -442,6 +480,14 @@ private fun TodayPage(
         }
 
         item { Spacer(Modifier.height(4.dp)); SectionTitle("Разовые дела", if (tasks.isEmpty()) "" else "${tasks.size}") }
+        if (categories.isNotEmpty()) item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = chosen == null, onClick = { chosen = null }, label = { Text("Все") })
+                categories.forEach { label ->
+                    FilterChip(selected = chosen == label, onClick = { chosen = label }, label = { Text(label) })
+                }
+            }
+        }
         if (tasks.isEmpty()) {
             item { EmptyCard("Дел пока нет", "Добавь задачу — срок можно указать или оставить пустым.") }
         } else {
@@ -452,6 +498,8 @@ private fun TodayPage(
                     else -> "Разовое дело · срок ${formatDate(entry.dueDate)}"
                 }
                 EntryCard(
+                    onDrop = { move(entry, tasks, it) },
+                    onAdjust = { onAdjust(entry, it) },
                     entry = entry,
                     subtitle = if (entry.dueDate == null) "Разовое дело · без срока" else subtitle,
                     onOpen = { onOpen(entry) },
@@ -463,8 +511,10 @@ private fun TodayPage(
 
         if (futureTasks.isNotEmpty()) {
             item { Spacer(Modifier.height(4.dp)); SectionTitle("Предстоящие дела", "${futureTasks.size}") }
-            items(futureTasks, key = { "future-${it.id}" }) { entry ->
+            items(futureTasks, key = { it.id }) { entry ->
                 EntryCard(
+                    onDrop = { move(entry, futureTasks, it) },
+                    onAdjust = { onAdjust(entry, it) },
                     entry = entry,
                     subtitle = "Разовое дело · срок ${entry.dueDate?.let(::formatDate)}",
                     onOpen = { onOpen(entry) },
@@ -476,8 +526,10 @@ private fun TodayPage(
 
         if (tasksDoneToday.isNotEmpty()) {
             item { SectionTitle("Выполнено сегодня", "${tasksDoneToday.size}") }
-            items(tasksDoneToday, key = { "done-${it.id}" }) { entry ->
+            items(tasksDoneToday, key = { it.id }) { entry ->
                 EntryCard(
+                    onDrop = { move(entry, tasksDoneToday, it) },
+                    onAdjust = { onAdjust(entry, it) },
                     entry = entry,
                     subtitle = "Разовое дело",
                     completedToday = true,
@@ -805,6 +857,7 @@ private fun StatsPage(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Insights(entries, today)
         SectionTitle("Небольшой обзор", "Сегодня")
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.fillMaxWidth().padding(20.dp)) {
@@ -848,6 +901,7 @@ private fun StatsPage(
             }
             Text("Уровни: 7 · 14 · 30 · 60 · 100 · 180 дней серии", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        SyncPanel()
         SectionTitle("Резервная копия", "")
         Text(
             "При обновлении поверх старой версии записи сохраняются. Перед удалением приложения сохрани копию в файл.",
@@ -896,11 +950,32 @@ private fun EntryCard(
     completedToday: Boolean = false,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
+    onDrop: (Float) -> Unit,
+    onAdjust: (Int) -> Unit,
     onArchive: (() -> Unit)? = null,
 ) {
+    var drag by remember(entry.id) { mutableStateOf(0f) }
+    val latestDrop by androidx.compose.runtime.rememberUpdatedState(onDrop)
+    val tint by animateColorAsState(if (completedToday) MaterialTheme.colorScheme.secondaryContainer else entrySurfaceColor(entry).copy(alpha = .87f), label = "Карточка")
+    val pulse = remember(entry.id) { Animatable(1f) }
+    LaunchedEffect(completedToday) {
+        if (completedToday) {
+            pulse.snapTo(.76f)
+            pulse.animateTo(1.15f,tween(180))
+            pulse.animateTo(1f,tween(200))
+        }
+    }
     Card(
+        modifier = Modifier.zIndex(if (drag != 0f) 2f else 0f).graphicsLayer { translationY = drag }
+            .pointerInput(entry.id) {
+                detectDragGesturesAfterLongPress(
+                    onDragCancel = { drag = 0f },
+                    onDragEnd = { latestDrop(drag); drag = 0f },
+                    onDrag = { change, delta -> change.consume(); drag += delta.y }
+                )
+            }.shadow(if (completedToday) 7.dp else 2.dp, RoundedCornerShape(20.dp), spotColor = MaterialTheme.colorScheme.primary),
         onClick = onOpen,
-        colors = CardDefaults.cardColors(containerColor = if (completedToday) MaterialTheme.colorScheme.secondaryContainer else entrySurfaceColor(entry)),
+        colors = CardDefaults.cardColors(containerColor = tint),
         border = if (completedToday) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         shape = RoundedCornerShape(20.dp),
     ) {
@@ -913,19 +988,31 @@ private fun EntryCard(
                 Text(entry.title, fontWeight = FontWeight.SemiBold, textDecoration = if (completedToday) TextDecoration.LineThrough else null)
                 if (completedToday) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(17.dp).graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.size(4.dp))
                         Text("Готово сегодня", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 }
-                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Text(listOf(entry.category, subtitle).filter { it.isNotBlank() }.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
             }
             streak?.let { FlameTiers.current(it) }?.let { level ->
-                Icon(Icons.Outlined.LocalFireDepartment, contentDescription = "Огонёк: ${level.name}", tint = Color(level.colorArgb))
+                Icon(Icons.Outlined.LocalFireDepartment, contentDescription = "Огонёк: ${level.name}", tint = Color(level.colorArgb), modifier = Modifier.graphicsLayer { scaleX = pulse.value; scaleY = pulse.value })
             }
             IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, contentDescription = "Изменить") }
             if (onArchive != null) {
                 IconButton(onClick = onArchive) { Icon(Icons.Outlined.Archive, contentDescription = "В архив с сегодняшнего дня") }
+            }
+        }
+        if (entry.kind == EntryKind.HABIT && entry.goal > 1) {
+            val amount = entry.countOn(LocalDate.now())
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onAdjust(-1) }, enabled = amount > 0) { Text("−") }
+                Text("$amount / ${entry.goal} ${entry.unit}", Modifier.weight(1f), textAlign = TextAlign.Center)
+                TextButton(onClick = { onAdjust(1) }, enabled = amount < entry.goal) { Text("+1") }
+                if (entry.goal >= 20) {
+                    val step = (entry.goal / 10).coerceAtLeast(2)
+                    TextButton(onClick = { onAdjust(step) }, enabled = amount < entry.goal) { Text("+$step") }
+                }
             }
         }
     }
@@ -955,7 +1042,7 @@ private fun entrySurfaceColor(entry: TrackerEntry): Color = androidx.compose.ui.
 private fun EntryFormDialog(
     initial: TrackerEntry?,
     onDismiss: () -> Unit,
-    onSave: (String, EntryKind, Set<DayOfWeek>, LocalDate?, LocalDate, Int?, String?, Int?) -> Unit,
+    onSave: (String, EntryKind, Set<DayOfWeek>, LocalDate?, LocalDate, Int?, String?, Int?, Int, String, String) -> Unit,
 ) {
     val context = LocalContext.current
     var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
@@ -970,7 +1057,10 @@ private fun EntryFormDialog(
     var iconMenuOpen by remember(initial?.id) { mutableStateOf(false) }
     var datePickerTarget by remember { mutableStateOf<EntryDatePickerTarget?>(null) }
     val dayLabels = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
-    val canSave = title.isNotBlank() && (kind == EntryKind.TASK || days.isNotEmpty())
+    var goal by remember { mutableStateOf((initial?.goal ?: 1).toString()) }
+    var unit by remember { mutableStateOf(initial?.unit.orEmpty()) }
+    var category by remember { mutableStateOf(initial?.category.orEmpty()) }
+    val canSave = title.isNotBlank() && (kind == EntryKind.TASK || days.isNotEmpty() && (goal.toIntOrNull() ?: 0) in 1..999999)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -990,6 +1080,17 @@ private fun EntryFormDialog(
                     }
                 } else {
                     Text(if (kind == EntryKind.HABIT) "Тип: привычка" else "Тип: разовое дело", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (kind == EntryKind.HABIT) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(goal, { if (it.length <= 6 && it.all(Char::isDigit)) goal = it },
+                            modifier = Modifier.weight(1f), singleLine = true, label = { Text("Цель") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(unit, { unit = it.take(18) }, modifier = Modifier.weight(1.3f),
+                            singleLine = true, label = { Text("Единица") }, placeholder = { Text("стр., мл") })
+                    }
+                } else {
+                    OutlinedTextField(category, { category = it.take(40) }, singleLine = true, label = { Text("Категория") }, placeholder = { Text("Учёба, дом…") })
                 }
                 Box {
                     OutlinedButton(onClick = { colorMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
@@ -1074,7 +1175,7 @@ private fun EntryFormDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(title.trim(), kind, days, dueDate, startDate, colorArgb, selectedIconKey, reminderMinuteOfDay.takeIf { kind == EntryKind.HABIT || dueDate != null }) },
+                onClick = { onSave(title.trim(), kind, days, dueDate, startDate, colorArgb, selectedIconKey, reminderMinuteOfDay.takeIf { kind == EntryKind.HABIT || dueDate != null }, if (kind == EntryKind.HABIT) goal.toInt() else 1, if (kind == EntryKind.HABIT) unit.trim() else "", if (kind == EntryKind.TASK) category.trim() else "") },
                 enabled = canSave,
             ) { Text("Сохранить") }
         },
@@ -1144,7 +1245,10 @@ private fun ThemePickerDialog(
                 listOf(
                     ThemeMode.SYSTEM to "Как на телефоне",
                     ThemeMode.LIGHT to "Светлая",
-                    ThemeMode.DARK to "Тёмная",
+                    ThemeMode.DARK to "Лесная",
+                    ThemeMode.GRAPHITE to "Графит",
+                    ThemeMode.COFFEE to "Кофе",
+                    ThemeMode.AMOLED to "AMOLED",
                 ).forEach { (mode, label) ->
                     TextButton(onClick = { onSelect(mode) }, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

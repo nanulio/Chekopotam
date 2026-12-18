@@ -1,0 +1,60 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'">
+<title>Чекопотам · Сегодня</title>
+<style>
+*{box-sizing:border-box}body{background:linear-gradient(145deg,#253e32,#111c19);color:#f3f6ed;font:15px 'Segoe UI';margin:0;padding:16px;height:100vh;border:1px solid #52695b}
+header,section,article{display:flex;align-items:center;gap:9px}header{-webkit-app-region:drag;cursor:move}button{-webkit-app-region:no-drag;border:none;border-radius:14px;background:#ffffff10;color:inherit;padding:8px 12px;cursor:pointer;font:inherit}button:hover{background:#ffffff25}img{border-radius:50%;width:32px}
+b,span{flex:1;overflow-wrap:anywhere}section{margin:16px 0;background:#d5ebcd;color:#173327;padding:14px;border-radius:20px}strong{font-size:26px}main{max-height:218px;overflow:auto;scrollbar-width:thin}article{padding:9px 2px;border-bottom:1px solid #ffffff20}small{display:block;opacity:.8}article button{color:#d1efc9}footer{font-size:12px;color:#ffbb99}
+</style>
+<header><img src="icon.png"><b>Чекопотам</b><button id="openApp" title="Открыть">↗</button><button id="hide" title="Скрыть">×</button></header>
+<section><span>Сегодня<small id="label"></small></span><strong></strong></section><main></main><footer></footer>
+<script>
+const api=window.tracker,q=s=>document.querySelector(s)
+q('#openApp').onclick=()=>api.show()
+q('#hide').onclick=()=>api.widget()
+let saving=false
+async function render(){
+ const {snapshot:s,revision}=await api.read()
+ const d=Math.floor((Date.now()-new Date().getTimezoneOffset()*60000)/86400000)
+ const info=e=>{try{return JSON.parse(e.tags)||{}}catch{return {legacy:e.tags}}}
+ const latest=(rows,e,t)=>rows.filter(x=>x.entryId===e.id&&x.effectiveFrom<=t).sort((a,b)=>b.effectiveFrom-a.effectiveFrom)[0]
+ const active=(e,t)=>!latest(s.statuses,e,t)?.archived
+ const scheduled=(e,t)=>t>=e.createdOn&&active(e,t)&&(latest(s.schedules,e,t)?.weekdaysMask&(1<<((t+3)%7)))
+ const marked=new Set(s.completions.map(x=>x.entryId+'/'+x.date))
+ const done=(e,t)=>e.kind==='TASK'?e.taskCompletedOn===t:marked.has(e.id+'/'+t)
+ const list=s.entries.filter(e=>e.kind==='HABIT'?scheduled(e,d):active(e,d)&&(done(e,d)||e.taskCompletedOn==null&&(e.dueDate??d)<=d))
+ const todo=list.filter(e=>!done(e,d)).sort((a,b)=>(info(a).order??0)-(info(b).order??0))
+ let best=0
+ for(const e of todo.filter(e=>e.kind==='HABIT')){
+   let n=0
+   for(let t=d-1;t>=e.createdOn&&t>=d-740;t--)if(scheduled(e,t)){if(!done(e,t))break;n++}
+   best=Math.max(best,n)
+ }
+ q('strong').textContent=(list.length-todo.length)+' / '+list.length
+ q('#label').textContent=best?'🔥 Серия · '+best+' дн.':todo.length?'Осталось · '+todo.length:list.length?'Всё выполнено':'Планов нет'
+ const main=q('main');main.replaceChildren()
+ if(!todo.length)main.textContent=list.length?'Можно выдохнуть. Отличная работа!':'Добавь запись в Чекопотаме.'
+ for(const e of todo){
+  const row=document.createElement('article'),title=document.createElement('span'),btn=document.createElement('button')
+  const meta=info(e),goal=e.kind==='HABIT'?meta.goal||1:1,n=meta.counts?.[d]||0
+  title.textContent=(e.iconKey||'')+' '+e.title
+  if(goal>1){const sub=document.createElement('small');sub.textContent=n+' / '+goal+' '+(meta.unit||'');title.append(sub)}
+  btn.textContent=goal>1?'+1':'✓'
+  btn.onclick=async()=>{
+   if(saving)return
+   saving=true
+   try{
+    if(e.kind==='TASK')e.taskCompletedOn=d
+    else{
+      if(goal>1){meta.counts??={};if(n+1>=goal)delete meta.counts[d];else meta.counts[d]=n+1;e.tags=JSON.stringify(meta)}
+      if(n+1>=goal)s.completions.push({entryId:e.id,date:d})
+    }
+    await api.save(s,revision);q('footer').textContent=''
+   }catch{q('footer').textContent='Список изменился. Повтори отметку.'}
+   finally{saving=false;render()}
+  }
+  row.append(title,btn);main.append(row)
+ }
+}
+render();api.onChange(render);setInterval(render,60000)
+</script></html>
