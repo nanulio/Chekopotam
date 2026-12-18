@@ -6,38 +6,38 @@
     android:orientation="horizontal">
 
     <LinearLayout
-        android:layout_width="88dp"
+        android:layout_width="76dp"
         android:layout_height="match_parent"
         android:background="@drawable/widget_left_panel"
         android:gravity="center"
         android:orientation="vertical"
-        android:padding="8dp">
+        android:padding="4dp">
         <ImageView
             android:id="@+id/widget_flame"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:contentDescription="Огонёк серии"
             android:src="@drawable/ic_widget_flame" />
-        <TextView
-            android:id="@+id/widget_streak_count"
+        <TextView android:includeFontPadding="false"
+            android:id="@+id/widget_streak_count" android:maxLines="1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:gravity="center"
             android:text="0"
             android:textColor="#202820"
-            android:textSize="29sp"
+            android:textSize="24sp"
             android:textStyle="bold" />
-        <TextView
-            android:id="@+id/widget_streak_caption"
+        <TextView android:includeFontPadding="false"
+            android:id="@+id/widget_streak_caption" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="11sp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
             android:text="дней серии"
             android:textColor="#49634C"
             android:textSize="11sp" />
-        <TextView
-            android:id="@+id/widget_flame_name"
+        <TextView android:includeFontPadding="false"
+            android:id="@+id/widget_flame_name" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="11sp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
@@ -53,11 +53,11 @@
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingLeft="14dp"
-        android:paddingTop="14dp"
-        android:paddingRight="12dp"
-        android:paddingBottom="12dp">
-        <TextView
+        android:paddingLeft="10dp"
+        android:paddingTop="10dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="8dp">
+        <TextView android:includeFontPadding="false"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -69,17 +69,19 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="3dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
-            <TextView
+            <TextView android:includeFontPadding="false"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:maxLines="1"
+                android:ellipsize="end"
                 android:text="Сегодня"
                 android:textColor="#B8C6B6"
                 android:textSize="13sp" />
-            <TextView
+            <TextView android:includeFontPadding="false"
                 android:id="@+id/widget_today_count"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -90,19 +92,19 @@
         </LinearLayout>
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:layout_marginTop="10dp"
+            android:layout_height="0dp"
+            android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="horizontal">
-            <TextView
+            <TextView android:includeFontPadding="false"
                 android:id="@+id/widget_first_check"
                 android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:text="○"
                 android:textColor="#A8C9AA"
-                android:textSize="23sp" />
-            <TextView
+                android:textSize="19sp" />
+            <TextView android:includeFontPadding="false"
                 android:id="@+id/widget_first"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
@@ -114,25 +116,27 @@
                 android:textColor="#F7F6F1"
                 android:textSize="14sp" />
         </LinearLayout>
-        <TextView
+        <TextView android:includeFontPadding="false"
             android:layout_width="match_parent"
+            android:id="@+id/widget_divider"
             android:layout_height="1dp"
             android:background="#536756" />
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:layout_marginTop="4dp"
+            android:id="@+id/widget_second_row"
+            android:layout_height="0dp"
+            android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="horizontal">
-            <TextView
+            <TextView android:includeFontPadding="false"
                 android:id="@+id/widget_second_check"
                 android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:text="○"
                 android:textColor="#A8C9AA"
-                android:textSize="23sp" />
-            <TextView
+                android:textSize="19sp" />
+            <TextView android:includeFontPadding="false"
                 android:id="@+id/widget_second"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
@@ -143,14 +147,13 @@
                 android:textColor="#F7F6F1"
                 android:textSize="14sp" />
         </LinearLayout>
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-        <TextView
+        <TextView android:includeFontPadding="false"
+            android:id="@+id/widget_action"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="ОТКРОЙ И ОТМЕТЬ  →"
+            android:text="Открыть  →"
             android:textColor="#A8C9AA"
             android:textSize="11sp"
             android:textStyle="bold" />

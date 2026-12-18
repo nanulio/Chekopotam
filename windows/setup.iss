@@ -1,4 +1,4 @@
-#define Version "0.4.0"
+#define Version "0.4.1"
 [Setup]
 AppId=nanulio.Chekopotam
 AppName=Чекопотам
@@ -12,7 +12,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
 WizardStyle=modern
 SetupIconFile=build\hippo.ico
-UninstallDisplayIcon={app}\hippo.ico
+UninstallDisplayIcon={app}\hippo-041.ico
 OutputDir=build
 OutputBaseFilename=Chekopotam-{#Version}-Setup-x64
 Compression=lzma2/fast
@@ -24,9 +24,9 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"
 [Files]
 Source: "build\Chekopotam-{#Version}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
-Source: "build\hippo.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\hippo.ico"; DestDir: "{app}"; DestName: "hippo-041.ico"; Flags: ignoreversion
 [Icons]
-Name: "{userprograms}\Чекопотам"; Filename: "{app}\Chekopotam.exe"; IconFilename: "{app}\hippo.ico"
-Name: "{userdesktop}\Чекопотам"; Filename: "{app}\Chekopotam.exe"; IconFilename: "{app}\hippo.ico"; Tasks: desktopicon
+Name: "{userprograms}\Чекопотам"; Filename: "{app}\Chekopotam.exe"; IconFilename: "{app}\hippo-041.ico"
+Name: "{userdesktop}\Чекопотам"; Filename: "{app}\Chekopotam.exe"; IconFilename: "{app}\hippo-041.ico"; Tasks: desktopicon
 [Run]
 Filename: "{app}\Chekopotam.exe"; Description: "Запустить Чекопотам"; Flags: nowait postinstall skipifsilent

@@ -57,40 +57,51 @@ object TodayWidgetUpdater {
         val habitsClosed = todayHabits.isNotEmpty() && unfinishedHabits.isEmpty()
         val flame = strongestStreak?.let(FlameTiers::current)
         val flameColor = flame?.colorArgb ?: 0xFF819183.toInt()
-        val views = RemoteViews(context.packageName, R.layout.widget_today).apply {
-            setTextViewText(R.id.widget_flame_name, when {
-                habitsClosed -> "закрыты"
-                strongestStreak == null -> "сегодня"
-                else -> flame?.name ?: "Разгон"
-            })
-            setTextViewText(R.id.widget_streak_count, strongestStreak?.toString()
-                ?: if (habitsClosed) "${todayHabits.size}/${todayHabits.size}" else "—")
-            setTextViewText(R.id.widget_streak_caption, when {
-                habitsClosed -> "привычки"
-                strongestStreak == null -> "нет привычек"
-                else -> "дней серии"
-            })
-            setImageViewIcon(R.id.widget_flame, Icon.createWithResource(context,
-                if (habitsClosed) R.drawable.ic_widget_done else R.drawable.ic_widget_flame,
-            ).setTint(flameColor))
-            setTextViewText(R.id.widget_today_count, "$completed из ${relevant.size}")
-            setTextViewText(R.id.widget_first, pending.getOrNull(0)?.let { if (it.goal > 1) "${it.countOn(today)}/${it.goal} ${it.title}" else it.title }
-                ?: if (relevant.isEmpty()) "Добавь первую привычку" else "✓  Всё готово сегодня")
-            setTextViewText(R.id.widget_second, pending.getOrNull(1)?.let { if (it.goal > 1) "${it.countOn(today)}/${it.goal} ${it.title}" else it.title }
-                ?: if (pending.isEmpty() && relevant.isNotEmpty()) "Так держать!" else "")
-            setViewVisibility(R.id.widget_first_check, if (pending.isNotEmpty()) View.VISIBLE else View.GONE)
-            setViewVisibility(R.id.widget_second_check, if (pending.size > 1) View.VISIBLE else View.GONE)
-            setOnClickPendingIntent(R.id.widget_root, openIntent(context, null))
-            pending.getOrNull(0)?.let {
-                setOnClickPendingIntent(R.id.widget_first_check, completeIntent(context, it.id, today))
-                setOnClickPendingIntent(R.id.widget_first, openIntent(context, it.id))
+        for (id in ids) {
+            val options = manager.getAppWidgetOptions(id)
+            val height = options.getInt(if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
+            val compact = height < 146 * context.resources.configuration.fontScale
+            val views = RemoteViews(context.packageName, R.layout.widget_today).apply {
+                val second = if (pending.size > 1) View.VISIBLE else View.GONE
+                setViewVisibility(R.id.widget_second_row, second)
+                setViewVisibility(R.id.widget_divider, second)
+                setViewVisibility(R.id.widget_action, if (compact) View.GONE else View.VISIBLE)
+                setViewVisibility(R.id.widget_flame_name, if (compact) View.GONE else View.VISIBLE)
+                setTextViewText(R.id.widget_flame_name, when {
+                    habitsClosed -> "закрыты"
+                    strongestStreak == null -> "сегодня"
+                    else -> flame?.name ?: "Разгон"
+                })
+                setTextViewText(R.id.widget_streak_count, strongestStreak?.toString()
+                    ?: if (habitsClosed) "${todayHabits.size}/${todayHabits.size}" else "—")
+                setTextViewText(R.id.widget_streak_caption, when {
+                    habitsClosed -> "привычки"
+                    strongestStreak == null -> "нет привычек"
+                    else -> "дней серии"
+                })
+                setImageViewIcon(R.id.widget_flame, Icon.createWithResource(context,
+                    if (habitsClosed) R.drawable.ic_widget_done else R.drawable.ic_widget_flame,
+                ).setTint(flameColor))
+                setTextViewText(R.id.widget_today_count, "$completed из ${relevant.size}")
+                setTextViewText(R.id.widget_first, pending.getOrNull(0)?.let { if (it.goal > 1) "${it.countOn(today)}/${it.goal} ${it.title}" else it.title }
+                    ?: if (relevant.isEmpty()) "Добавь первую привычку" else "✓  Всё готово сегодня")
+                setTextViewText(R.id.widget_second, pending.getOrNull(1)?.let { if (it.goal > 1) "${it.countOn(today)}/${it.goal} ${it.title}" else it.title }
+                    ?: if (pending.isEmpty() && relevant.isNotEmpty()) "Так держать!" else "")
+                setViewVisibility(R.id.widget_first_check, if (pending.isNotEmpty()) View.VISIBLE else View.GONE)
+                setViewVisibility(R.id.widget_second_check, if (pending.size > 1) View.VISIBLE else View.GONE)
+                setOnClickPendingIntent(R.id.widget_root, openIntent(context, null))
+                pending.getOrNull(0)?.let {
+                    setOnClickPendingIntent(R.id.widget_first_check, completeIntent(context, it.id, today))
+                    setOnClickPendingIntent(R.id.widget_first, openIntent(context, it.id))
+                }
+                pending.getOrNull(1)?.let {
+                    setOnClickPendingIntent(R.id.widget_second_check, completeIntent(context, it.id, today))
+                    setOnClickPendingIntent(R.id.widget_second, openIntent(context, it.id))
+                }
             }
-            pending.getOrNull(1)?.let {
-                setOnClickPendingIntent(R.id.widget_second_check, completeIntent(context, it.id, today))
-                setOnClickPendingIntent(R.id.widget_second, openIntent(context, it.id))
-            }
+            manager.updateAppWidget(id, views)
         }
-        manager.updateAppWidget(ids, views)
     }
 
     private fun openIntent(context: Context, entryId: Long?): PendingIntent = PendingIntent.getActivity(
@@ -167,7 +178,7 @@ class WidgetCompleteReceiver : android.content.BroadcastReceiver() {
 class TodayWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action != AppWidgetManager.ACTION_APPWIDGET_UPDATE && intent.action != AppWidgetManager.ACTION_APPWIDGET_ENABLED) return
+        if (intent.action != AppWidgetManager.ACTION_APPWIDGET_UPDATE && intent.action != AppWidgetManager.ACTION_APPWIDGET_OPTIONS_CHANGED && intent.action != AppWidgetManager.ACTION_APPWIDGET_ENABLED) return
         val result = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try { TodayWidgetUpdater.updateFromDatabase(context.applicationContext) }
