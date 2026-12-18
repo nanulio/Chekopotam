@@ -13,8 +13,7 @@ else app.whenReady().then(async()=>{
   function read(){
     const {snapshot,revision,lastSync}=store.read()
     const addresses=os.networkInterfaces()
-    return {snapshot,revision,lastSync,code,addresses:Object.values(addresses).flat()
-      .filter(n=>!n.internal && n.family==='IPv4' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(n.address)).map(n=>n.address)}
+    return {snapshot,revision,lastSync,code,addresses:require('./addresses.cjs')(addresses)}
   }
   const keyFile=path.join(app.getPath('userData'),'pair.bin')
   const widgetFile=path.join(app.getPath('userData'),'widget.json')

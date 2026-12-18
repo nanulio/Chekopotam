@@ -219,7 +219,7 @@ function render(){
  else if(page===2)html+=insights(active)
  else if(page===3)html+=section('Скрытые записи',s.entries.filter(e=>archived(e,d)),'archive')||'<p>Архив пуст. Нажми ↧ на карточке, чтобы убрать запись сюда.</p>';
  else html+=`<div class="card hero"><h2 style="margin-top:0">${state.code?'Ожидаю подключения':'Подключить Android'}</h2><p>Подключи телефон и компьютер к одной сети Wi-Fi. Открой «Статистика» на телефоне и выбери синхронизацию с ПК.</p>
- ${state.code?`<br><small>IP-адрес ПК · выбери адрес своей сети</small><code>${state.addresses.map(esc).join('<br>')||'Нет сети'}</code><small>Код подключения</small><code>${esc(state.code)}</code><p>Введи адрес и код на телефоне. Включи автоматический обмен на телефоне. Чекопотам можно свернуть в трей.</p>`:''}
+ ${state.code?`<br><small>IP-адрес ПК · домашняя сеть</small><code>${state.addresses.map(esc).join('<br>')||'Нет сети'}</code><small>Код подключения</small><code>${esc(state.code)}</code><p>Введи адрес и код на телефоне. Если ПК недоступен, проверь, что сеть в Windows частная, и запусти установщик с разрешением синхронизации. Чекопотам можно свернуть в трей.</p>`:''}
  <br><button class="primary" data-a="toggle">${state.code?'Выключить':'Включить синхронизацию'}</button></div>
  <small>Последний обмен · ${state.lastSync?new Date(state.lastSync).toLocaleString('ru-RU'):'ещё не было'}</small>`;
  $('main').innerHTML=html;

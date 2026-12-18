@@ -1,17 +1,21 @@
-﻿# Чекопотам для Windows и Android
+# Чекопотам для Windows и Android
 
 Трекер привычек и разовых дел с локальным хранением данных и синхронизацией по Wi-Fi без аккаунта.
 
-## Скачать Чекопотам 0.4.1
+## Скачать Чекопотам
 
-- [Установщик для Windows x64](https://github.com/nanulio/habit-tracker-android/releases/download/v0.4.1-test/Chekopotam-0.4.1-Setup-x64.exe)
-- [APK для Android](https://github.com/nanulio/habit-tracker-android/releases/download/v0.4.1-test/Chekopotam-0.4.1.apk)
+- [Windows x64 · 0.4.2](https://github.com/nanulio/habit-tracker-android/releases/download/v0.4.2-test/Chekopotam-0.4.2-Setup-x64.exe)
+- [Android · APK 0.4.1](https://github.com/nanulio/habit-tracker-android/releases/download/v0.4.1-test/Chekopotam-0.4.1.apk)
 
 Перед установкой закрой старую версию на ПК. Если она работает в трее, нажми правой кнопкой по бегемоту и выбери «Выйти». Запусти установщик. Он добавит Чекопотам в меню «Пуск» и предложит ярлык на рабочем столе.
 
 Для удаления выйди из трея и открой **Параметры → Приложения → Установленные приложения → Чекопотам → Удалить**. Записи и настройки останутся в `%APPDATA%\Chekopotam`. Установщик не подписан сертификатом Windows.
 
 На телефоне установи APK поверх версии 0.2.0 или новее. Перед удалением приложения сохрани копию через «Статистику».
+
+## Синхронизация Windows 0.4.2
+
+В установщике выбери «Разрешить синхронизацию в частной сети» и подтверди запрос Windows. Правило действует для Чекопотама на TCP 47831 в локальной подсети частной сети. Android 0.4.1 совместим с этим обновлением.
 
 ## Что изменилось в 0.4.1
 

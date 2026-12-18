@@ -1,6 +1,6 @@
 # Чекопотам для Windows x64
 
-Запусти Chekopotam.exe из распакованной папки. Все соседние файлы нужны для запуска. Данные хранятся в %APPDATA%\Chekopotam\tracker.json, предыдущая версия рядом в tracker.json.bak.
+Запусти установщик и выбери «Разрешить синхронизацию в частной сети». Подтверди запрос Windows. Данные хранятся в %APPDATA%\Chekopotam\tracker.json, предыдущая версия рядом в tracker.json.bak.
 
 ## Обмен с одним телефоном
 
@@ -15,5 +15,5 @@
 
 ## Сборка
 
-В каталоге windows с Node.js 26 выполни npm ci, npm test, npm run pack. Результат находится в build/Chekopotam-0.4.1.
+В каталоге windows с Node.js 26 выполни npm ci, npm test, npm run pack. Результат находится в build/Chekopotam-0.4.2.
 Для сборки установщика после npm run pack запусти ./installer.ps1 -Compiler "путь к ISCC.exe" с Inno Setup 6 и русским языковым файлом.
