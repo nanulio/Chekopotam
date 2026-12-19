@@ -17,11 +17,11 @@
 
 ## Android
 
-| План на день | Календарь привычки | Виджет на главном экране |
+| План на день | Календарь привычки | Статистика за месяц |
 | :---: | :---: | :---: |
-| [![Привычки, выполненные и предстоящие дела](docs/screens/android-today.png)](docs/screens/android-today.png) | [![История отметок и выбор периода](docs/screens/android-calendar.png)](docs/screens/android-calendar.png) | [![Виджет с серией и списком дел на сегодня](docs/screens/android-widget.png)](docs/screens/android-widget.png) |
+| [![Привычки, разовые и предстоящие дела](docs/screens/android-today.png)](docs/screens/android-today.png) | [![История отметок и выбор периода](docs/screens/android-calendar.png)](docs/screens/android-calendar.png) | [![График отметок за месяц и карта активности](docs/screens/android-stats.png)](docs/screens/android-stats.png) |
 
-Скриншоты из тестовой версии. Нажми на картинку, чтобы открыть её в полном размере.
+Чекопотам 0.4.1 на Android с демонстрационными записями. Нажми на картинку, чтобы открыть её в полном размере.
 
 ## Windows
 
