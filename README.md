@@ -15,6 +15,16 @@
 
 Эти версии совместимы. Установщик Windows пока без цифровой подписи, поэтому система может показать предупреждение. [Все выпуски и история изменений](https://github.com/nanulio/Chekopotam/releases)
 
+## Android
+
+| План на день | Календарь привычки | Виджет на главном экране |
+| :---: | :---: | :---: |
+| [![Привычки, выполненные и предстоящие дела](docs/screens/android-today.png)](docs/screens/android-today.png) | [![История отметок и выбор периода](docs/screens/android-calendar.png)](docs/screens/android-calendar.png) | [![Виджет с серией и списком дел на сегодня](docs/screens/android-widget.png)](docs/screens/android-widget.png) |
+
+Скриншоты из тестовой версии. Нажми на картинку, чтобы открыть её в полном размере.
+
+## Windows
+
 ![Экран «Сегодня» в лесной теме Windows. Разминка выполнена, прочитано 12 из 20 страниц, осталось забрать заказ.](docs/screens/windows-today.png)
 
 ## Как устроен день
