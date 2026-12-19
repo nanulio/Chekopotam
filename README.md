@@ -10,10 +10,10 @@
 
 | Платформа | Тестовая версия | Установка |
 | --- | --- | --- |
-| Android 8.0 и новее | [Скачать APK · 0.4.1](https://github.com/nanulio/habit-tracker-android/releases/download/v0.4.1-test/Chekopotam-0.4.1.apk) | Открой файл на телефоне. При обновлении установи поверх старой версии. |
-| Windows x64 | [Скачать установщик · 0.4.2](https://github.com/nanulio/habit-tracker-android/releases/download/v0.4.2-test/Chekopotam-0.4.2-Setup-x64.exe) | Запусти установщик. Для обмена с телефоном выбери «Разрешить синхронизацию в частной сети». |
+| Android 8.0 и новее | [Скачать APK · 0.4.1](https://github.com/nanulio/Chekopotam/releases/download/v0.4.1-test/Chekopotam-0.4.1.apk) | Открой файл на телефоне. При обновлении установи поверх старой версии. |
+| Windows x64 | [Скачать установщик · 0.4.2](https://github.com/nanulio/Chekopotam/releases/download/v0.4.2-test/Chekopotam-0.4.2-Setup-x64.exe) | Запусти установщик. Для обмена с телефоном выбери «Разрешить синхронизацию в частной сети». |
 
-Эти версии совместимы. Установщик Windows пока без цифровой подписи, поэтому система может показать предупреждение. [Все выпуски и история изменений](https://github.com/nanulio/habit-tracker-android/releases)
+Эти версии совместимы. Установщик Windows пока без цифровой подписи, поэтому система может показать предупреждение. [Все выпуски и история изменений](https://github.com/nanulio/Chekopotam/releases)
 
 ![Экран «Сегодня» в лесной теме Windows. Разминка выполнена, прочитано 12 из 20 страниц, осталось забрать заказ.](docs/screens/windows-today.png)
 
